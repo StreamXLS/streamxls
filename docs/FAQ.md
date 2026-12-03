@@ -104,7 +104,7 @@ Windows 10, 11, or Server; desktop Excel 2013 or later, including Microsoft 365,
 
 ## How does pricing work?
 
-There is a 30-day, full-featured trial that starts on first run — no sign-up required. Subscriptions start at **$59/month**; current pricing is on the [pricing page](https://streamxls.com/buy). A license key arrives by email after purchase and is activated in the StreamXLS Control Panel. The trial is the evaluation window: paid subscriptions are non-refundable, but you can cancel future renewals at any time (effective at the end of the paid period).
+There is a 30-day, full-featured trial that starts on first run — no sign-up required. Subscriptions start at **$49/month**; current pricing is on the [pricing page](https://streamxls.com/buy). A license key arrives by email after purchase and is activated in the StreamXLS Control Panel. The trial is the evaluation window: paid subscriptions are non-refundable, but you can cancel future renewals at any time (effective at the end of the paid period).
 
 ## What happens when the trial or a subscription ends?
 

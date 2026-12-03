@@ -49,7 +49,7 @@ Then ask for a quote:
 
 That principle is why quotes are withheld outright on a TWS API too old to receive ticks, why account, PnL, and position cells go `#N/A` when the TWS connection breaks.
 
-You can trade some of it away deliberately — turn on **StreamXLS Control Panel → Settings → Preserve values on disconnect** and last-known values stay visible through an outage, updating when new data returns. Staged-order status is one exception — it is swept regardless of the setting — and market data is another: the setting does not reach it, and each market-data field follows its own rules. The per-family rules are in [Formula states and lifecycle](manual.md#formula-states-and-lifecycle) — read them before using that setting.
+You can trade some of it away deliberately — turn on **StreamXLS Control Panel → Settings → Preserve values on disconnect** and last-known values stay visible through an outage, updating when new data returns. (Exceptions: Staged-order status and most market data fields.) The per-family rules are in [Formula states and lifecycle](manual.md#formula-states-and-lifecycle) — read them before using that setting.
 
 ## How an RTD formula is built
 
@@ -107,12 +107,12 @@ Some fields carry specific behavior worth knowing before you rely on them:
 
 | Type | ID | Behavior |
 |---|---|---|
-| REALTIME | 1 | Requires API subscription; errors if missing |
+| REALTIME | 1 | Requires API subscription; without one, an error or (sometimes) delayed data |
 | FROZEN | 2 | Last known price when market closed |
 | DELAYED | 3 | Auto-fallback: real-time if available, delayed (15-20min) otherwise |
 | DELAYED_FROZEN | 4 | Auto-fallback like DELAYED, plus frozen last-session values when the market is closed |
 
-**StreamXLS Control Panel → Settings → Market data** sets the type StreamXLS *requests*.  Out of the box it defaults to type 4. TWS then serves each contract at the best tier your market-data subscriptions allow and reports what it served per contract (accessible with the `MarketDataType`/`IsDelayed` fields above). Under the default (4), one contract can receive real-time data while another is given delayed data — *in the same session, on the same connection*. The tier is a per-symbol fact, so check `IsDelayed` next to each price rather than reading anything into the tier you requested. To refuse delayed data outright, set **Market data** to `Live (real-time)` (type 1): TWS then returns only real-time data, and a contract for which you lack real-time access shows TWS's own explanation, e.g. `RTD error: Requested market data is not subscribed…`, rather than a delayed price. (Set **Settings → Error display** to `NA` if you would rather those show `#N/A`.)
+**StreamXLS Control Panel → Settings → Market data** sets the type StreamXLS *requests*.  Out of the box it defaults to type 4. TWS then serves each contract at the best tier your market-data subscriptions allow and reports what it served per contract (accessible with the `MarketDataType`/`IsDelayed` fields above). Under the default (4), one contract can receive real-time data while another is given delayed data — *in the same session, on the same connection*. The tier is a per-symbol fact, so check `IsDelayed` next to each price rather than reading anything into the tier you requested. To ask for real-time data only, set **Market data** to `Live (real-time)` (type 1): a contract for which you lack real-time access then shows TWS's own explanation, e.g. `RTD error: Requested market data is not subscribed…`. TWS can still serve some such contracts delayed; the `IsDelayed` value for the request is definitive. (Set **Settings → Error display** to `NA` if you would rather those show `#N/A`.)
 
 **Delayed prices look live in a plain cell.** A delayed quote is just a number — nothing in the cell marks it as 15-20 minutes old. Two ways to make the delay visible:
 
@@ -262,7 +262,7 @@ An `order` topic `STATUS` cell reports the status strings in TWS's own spelling 
 
 Staging is a side effect of subscribing — entering the formula stages the order, and each cell holding the formula stages its own.
 
-Arguments are `key=value` pairs in any order, written one per argument or semicolon-joined into a single argument (`"sym=AAPL;side=BUY;shares=100;type=LMT;limit=150.05"`) — except `algoparams`, `tag` (and its synonyms), `account`, `fagroup`, `ocagroup` and any connection argument, each of which must be its own argument. `sym`, `side`, `shares`, and `type` are required. Order types that need a price require it: `type=LMT` needs `limit`, `type=STP` needs `stop`, `type=TRAIL` needs exactly one of `stop` or `trailingpercent`. `exch` defaults to `SMART`.
+Arguments are `key=value` pairs in any order, written one per argument or semicolon-joined into a single argument (`"sym=AAPL;side=BUY;shares=100;type=LMT;limit=150.05"`) — except `algoparams`, `tag` (and its synonyms), `account`, `fagroup`, `ocagroup` and any connection argument, each of which must be its own argument. `sym`, `side`, `shares`, and `type` are required. Order types that need a price require it: `type=LMT` needs `limit`, `type=STP` needs `stop`, `type=TRAIL` needs exactly one of `stop` or `trailingpercent`. [`exch`](manual.md#optional-parameters-common) defaults to `SMART`.
 
 Non-stock contracts use the same contract keys as everywhere else — add `sec=`, `exp=`, `strike=`, `right=`, `conid=`, and the rest to stage an option, future, or FX order; security type defaults to `STK` and currency to `USD` when omitted. Multi-leg combos (`sec=BAG`) are not supported.
 
@@ -437,7 +437,7 @@ These are the questions that come up while you are building your first sheet. Fo
   | `position` | `#N/A` for the outage, or its reason when StreamXLS knows it (under the default **Error display**; with `NA`, `#N/A`, except the reasons that name a fix, listed under [Positions, account, and PnL formulas on disconnect](manual.md#positions-account-and-pnl-formulas-on-disconnect)) | Last value held — except a position the completed reconnect snapshot no longer reports, which stays `#N/A` |
   | `order`, orders lists | Working orders `#N/A`; completed facts (`Filled`, `Cancelled`/`ApiCancelled`) preserved. `Inactive` sweeps too — TWS can move an inactive order back to working, so it is not a completed fact. Open-order lists go `#N/A`; all-orders lists stay | Last displayed values held until reconnect updates them |
   | `StageOrder` | Non-terminal staged status `#N/A`, `Inactive` included; `Filled` and `Cancelled` preserved | Identical — this family ignores the setting |
-  | Market data | Per-field rules | Per-field rules — the setting does not reach market data |
+  | Market data | [Per-field rules](manual.md#market-data-formulas-on-disconnect) | [Per-field rules](manual.md#market-data-formulas-on-disconnect) |
 
   Staged orders are swept unconditionally because once you submit a staged order in TWS, IBKR can fill or cancel it while the connection is down, so a stale `Submitted` must not sit on screen. The exact per-family behavior is in [Formula states and lifecycle](manual.md#formula-states-and-lifecycle).
 - You can monitor connection state via status topics:
