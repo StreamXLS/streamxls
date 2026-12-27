@@ -266,7 +266,7 @@ Use `@` for exchange and `/` as delimiter:
 =RTD("Tws.Rtd",, "SPY@SMART/OPT/20261218/C/680/USD", "BID")
 ```
 
-Format: `SYMBOL@EXCH[/PRIMEXCH]/SECTYPE[/EXP][/RIGHT][/STRIKE][/CURRENCY]`
+Format: `SYMBOL@EXCH[/PRIMEXCH]/SECTYPE[/EXP[/RIGHT[/STRIKE]]][/CURRENCY]`
 
 The first example routes through `SMART` and names `NASDAQ` as the *primary* (listing) exchange —
 which is how you tell StreamXLS which AAPL you mean without asking TWS to trade on NASDAQ directly.
@@ -274,11 +274,11 @@ Routing a US stock directly to a venue is a different request with a consequence
 [Exchange-direct routing for US stocks](#exchange-direct-routing-for-us-stocks) below before you
 write one.
 
-After the security type, segments are read by shape, not by position — StreamXLS recognizes an
-expiry, a right, a strike, and a currency by their form, so you can omit any of them, including ones
-in the middle. `AAPL@SMART/STK/USD` omits the primary exchange and the option segments;
-`ES@CME/FUT/202612/USD` omits the right and strike. Add a primary exchange as an extra segment right
-after the exchange when you need one, as the first example does.
+After the security type come the expiry, the right, and the strike, in that order; you can stop
+after any of them, or leave all three out. The currency, when you give one, is always the last
+segment: `AAPL@SMART/STK/USD` and `ES@CME/FUT/202612/USD` work. Write the right as `C` or `P`. Add a
+primary exchange as an extra segment right after the exchange when you need one, as the first
+example does.
 
 One rule: the security type itself is positional — the first segment after the exchange (or
 after the primary exchange, if you gave one) is *always* read as the security type, and StreamXLS
@@ -318,8 +318,8 @@ A pipe form is the second compact shorthand — five positional segments, no `@`
 ```
 
 The first is the December 2026 SPY 680 call, the second the December 2026 E-mini. Pipe segments are
-read strictly by position, not by shape as the `/` segments are — a segment you do not need must be
-left empty rather than dropped, or everything after it shifts into the wrong slot. `SPY||||` still
+read strictly by position — a segment you do not need must be left empty rather than dropped, or
+everything after it shifts into the wrong slot. `SPY||||` still
 resolves to the plain stock. This is the one place where an empty field is legal: because position
 carries the meaning here, an empty segment *is* how you say "not this one" — so
 `"SPY|OPT|20261218|C|"&B2` with a blank `B2` asks for an option with no strike, and StreamXLS sends
