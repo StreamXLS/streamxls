@@ -161,8 +161,8 @@ choose one; otherwise StreamXLS picks a random client ID for each connection, in
   326 (client ID already in use).
 - Spell a pinned connection the same way in every formula. Two spellings of one TWS that StreamXLS keys apart, both with `clientid=37` (or with the **TWS client ID** setting), open two connections asking for the same client ID; TWS refuses the second (error 326), that connection's formulas get no data, and its `ConnectionError` names the client ID. `localhost`, `::1` and `127.0.0.1` count as one spelling, as do other ways of writing those two addresses (such as `127.1`).
 - A pinned ID is not rotated for you — it reflects your stated intent. An auto ID may draw a
-  fresh random value after a connection failure, including a single pre-handshake drop (TWS closing
-  the socket before the handshake completes), which is a signature of TWS rate-limiting that ID.
+  fresh random value after repeated connection failures, or when TWS reports the ID in use; a single drop
+  before TWS has accepted the connection is retried on the same ID.
   (Rotation is rate-capped so it cannot thrash.)
 
 ### Settings and configuration keys
@@ -199,10 +199,9 @@ This applies the following defaults: `SecType=STK`, `Exchange=SMART`, `Currency=
 
 **There is no "positional arguments" form.** A formula like
 `=RTD("Tws.Rtd",, "AAPL", "STK", "NASDAQ", "USD", "LAST")` does not set SecType, Exchange, or
-Currency by position. Only the first bare argument is read as the symbol and `LAST` resolves as the
-field; the arguments between them are discarded, with no error, because the formula still resolves — so that cell quotes AAPL on
-`SMART` in `USD` and your `NASDAQ` qualifier is simply gone. Contract qualifiers beyond the symbol
-must use `key=value` (Method 2) or compact notation (Method 3).
+Currency by position: only the first bare argument is read as the symbol, and the formula returns an
+`Unknown field 'STK'` error. Contract qualifiers beyond the symbol must use `key=value` (Method 2) or
+compact notation (Method 3).
 
 ### Method 2: key-value pairs (recommended for complex securities)
 
@@ -229,6 +228,8 @@ Common keys (case-insensitive) — the complete set of contract keys, with every
 | `loc` | `local`, `localsymbol` | Exchange-specific local symbol |
 | `tc` | `class`, `tradingclass` | Trading class — identifies a contract; it does not filter an option chain, see [Enumerating an option chain](#enumerating-an-option-chain) |
 | `conid` | `contractid` | TWS contract ID (authoritative when present) |
+
+A number written as text in a formula, such as `strike=182.5` or `limit=150.05`, uses a period for decimals and no thousands separator: `limit=12.500` is read as 12.5. For a number taken from a cell under a regional format with a comma decimal, see [Known issues](#known-issues).
 
 #### One key per argument, or every key in one argument
 
@@ -276,16 +277,16 @@ write one.
 
 After the security type come the expiry, the right, and the strike, in that order; you can stop
 after any of them, or leave all three out. The currency, when you give one, is always the last
-segment: `AAPL@SMART/STK/USD` and `ES@CME/FUT/202612/USD` work. Write the right as `C` or `P`. Add a
-primary exchange as an extra segment right after the exchange when you need one, as the first
-example does.
+segment: `AAPL@SMART/STK/USD` and `ES@CME/FUT/202612/USD` work. Write the right as `C` or `P`. A spec with a segment that does not
+fit where it lands returns an error that names the first such segment. Add a primary exchange as an
+extra segment right after the exchange when you need one, as the first example does.
 
 One rule: the security type itself is positional — the first segment after the exchange (or
 after the primary exchange, if you gave one) is *always* read as the security type, and StreamXLS
 treats a segment as a primary exchange only when a security type follows it. So if you specify a
 primary exchange, a security type must immediately follow it: `AAPL@SMART/NASDAQ/STK` works, while
 `AAPL@SMART/NASDAQ` and `AAPL@SMART/NASDAQ/USD` put `NASDAQ` and `USD` where the security type goes
-and are refused with a message that names the segment, the accepted types and the spelling to use
+and are refused with a message that names the segment and the spelling to use
 (`AAPL@SMART/NASDAQ/STK`, `AAPL@SMART/NASDAQ/STK/USD`) rather than being sent to TWS as a contract
 that cannot resolve. Spell the security type exactly (`STK`, `OPT`, `FUT`, `FOP`, `CASH`, `IND`,
 `BOND`, `CFD`, `CRYPTO`, `FUND`, `CMDTY`, `WAR`, and the other TWS security types). If a compact
@@ -318,8 +319,8 @@ A pipe form is the second compact shorthand — five positional segments, no `@`
 ```
 
 The first is the December 2026 SPY 680 call, the second the December 2026 E-mini. Pipe segments are
-read strictly by position — a segment you do not need must be left empty rather than dropped, or
-everything after it shifts into the wrong slot. `SPY||||` still
+read strictly by position — a segment you do not need must be
+left empty rather than dropped, or everything after it shifts into the wrong slot. `SPY||||` still
 resolves to the plain stock. This is the one place where an empty field is legal: because position
 carries the meaning here, an empty segment *is* how you say "not this one" — so
 `"SPY|OPT|20261218|C|"&B2` with a blank `B2` asks for an option with no strike, and StreamXLS sends
@@ -335,7 +336,7 @@ There are no exchange or currency segments, so both take the Method 1
 defaults; add `exch=` or `cur=` as separate arguments where those defaults are wrong, as the futures
 example does — a *sixth* pipe segment is not a place to put them, and fails loud rather than being
 dropped. A `key=value` argument beats the pipe segment for the same field, so you can override
-one part without rewriting the string. The symbol is the exception: `"SPY|OPT|20261218|C|680"` next
+one part without rewriting the string. The same holds for the `@` form ([Method 3a](#method-3a-compact--notation)) when the `key=value` is its own argument after the spec: `"XYZ@NYSE/WAR/20300108/USD", "exch=SMART"` asks for the same warrant routed through `SMART`. The symbol is the exception: `"SPY|OPT|20261218|C|680"` next
 to `"sym=IBM"` names two different instruments rather than overriding a detail of one, so it fails
 loud instead of picking a winner.
 
@@ -344,7 +345,9 @@ Case does not matter. Like the `@` and `/` forms, the pipe form upper-cases its 
 
 ### Method 4: ConID (most precise)
 
-A TWS Contract ID identifies exactly one contract — no exchange, currency, or expiry guessing.
+A TWS Contract ID identifies exactly one contract — no currency or expiry guessing.
+
+A market-data formula with `conid=` and no `exch=` is sent to `SMART`. If TWS has no `SMART` route for that contract (a listing traded on one exchange, a future, an index, or a currency pair), StreamXLS looks the ConID up once and requests it on the exchange TWS names, so `conid=` alone works; add `exch=` to choose the exchange yourself. An index listed on NASDAQ or NYSE still needs both: `conid=416843;exch=NASDAQ;sec=IND` (NDX).
 
 ```excel
 =RTD("Tws.Rtd",, "conid=756733", "BID")
@@ -390,11 +393,7 @@ clears it without a restart.
 
 So `AAPL@NASDAQ`, `AAPL@NASDAQ/STK/USD`, `"sym=AAPL", "exch=ARCA"` and `XYZ@NYSE/WAR/USD` all return
 an error explaining this instead of quoting. Nothing is sent to TWS, so no session is ever damaged by
-a formula you typed. The venues covered are the ones IBKR itself publishes as carrying US stocks —
-the lit exchanges, and also its OTC books (`PINK`, `OTCLNKECN`, `ARCAEDGE`) and overnight
-destinations (`OVERNIGHT`, `IBEOS`), which are included because a request that turns out to need an
-entitlement costs you a silent session, while one refused unnecessarily costs you a message and a
-setting. Warrants are covered alongside stocks for the same reason: IBKR lists them on most of those
+a formula you typed. The venues covered are the US stock venues IBKR publishes — the lit exchanges, and also its OTC books (`PINK`, `OTCLNKECN`, `ARCAEDGE`) and overnight exchange (`IBEOS`) — plus `OVERNIGHT` and `EARLY`, which are not on that list. The OTC books, `IBEOS`, `OVERNIGHT`, and `EARLY` are included because a request that turns out to need an entitlement costs you a silent session, while one refused unnecessarily costs you a message and a setting. Warrants are covered alongside stocks for the same reason: IBKR lists them on most of those
 same venues, so a warrant routed direct shares the venue, the feed and the entitlement with a stock
 routed direct.
 
@@ -410,10 +409,8 @@ What to write instead:
 - **`AAPL`, or `AAPL@SMART`** — SMART routing, the normal way to quote a US stock.
 - **`AAPL@SMART/NASDAQ/STK/USD`** — when you were naming NASDAQ to say *which* AAPL, not to route
   there. The second segment is the primary (listing) exchange, and it disambiguates without
-  routing. It has to be the exchange the symbol is *listed* on: `AAPL@SMART/ARCA/STK/USD` is
-  rejected by TWS, because AAPL lists on NASDAQ. Venues that route orders without listing anything
-  — `NYSEFLOOR`, `IBEOS`, `OTCLNKECN`, `ARCAEDGE`, and the pure execution venues —
-  cannot go in that slot at all; use plain `AAPL`.
+  routing. It should be the exchange the symbol is *listed* on (for `AAPL`, `NASDAQ`); for a
+  venue that lists nothing (`NYSEFLOOR`, `IBEOS`, and the like), use plain `AAPL`.
 - **`SPX@CBOE/IND`** — if the contract was never a stock. A formula that names no security type is
   read as a stock, so `SPX@CBOE` is refused as one; saying `/IND` (or `/OPT`, with its expiry,
   right and strike) takes it out of scope entirely.
@@ -483,8 +480,7 @@ Two arguments carry a meaning when left blank, and they are the only ones an emp
 to explain an error you did, or did not, get. The **pipe form**'s segments are positional, so an empty
 one is how that notation spells "omitted" (`SPY||||` is the plain stock) — but its symbol position is
 still required, and so is its security-type position whenever a later segment is filled in (see
-[Method 3b](#method-3b-compact--notation)). And `StageOrder`'s **order keys** (`side=`, `qty=`, `tif=`,
-`park=`, …) read a blank as "not supplied"; its *contract* keys, `exch=` included, follow rule 2 like
+[Method 3b](#method-3b-compact--notation)). And `StageOrder`'s **order keys** (`side=`, `qty=`, `tif=`, `park=`, `account=`, `fagroup=`, …) read a blank as "not supplied"; its *contract* keys, `exch=` included, follow rule 2 like
 any other. `sym=`/`symbol=` is the one crossover: StageOrder reads it on the order-key path, so a blank
 one reads as "not supplied" and the order then fails for a missing symbol — unless you supplied a
 `conid=`, which identifies the contract anyway.
@@ -552,7 +548,7 @@ The `exp` parameter accepts YYYYMMDD format:
 - `20270115` = January 15, 2027
 - `20270319` = March 19, 2027
 
-Note: Monthly options typically expire the third Friday; weekly options expire each Friday. Use the exact expiration date from TWS.
+Note: Monthly options typically expire on the third Friday; weekly options usually expire on Friday, some on other weekdays. Use the exact expiration date from TWS.
 
 > **Dates in these examples go stale.** Every contract named here was live when this page was written.
 An expired contract resolves to no security definition, not to a price, so take the expiration you
@@ -787,7 +783,7 @@ Commonly used fields:
 | `MarketDataType` | Market-data tier TWS is actually serving this contract (1-4) |
 | `IsDelayed` | 1 when the served tier is delayed (3/4), 0 when real-time/frozen (1/2) |
 
-On a weekend, until TWS rolls its close (Sunday evening ET), a workbook opened then shows in `CLOSE`, `MarketPrice` and `LastOrClose` the settle TWS serves, which can be from the session before last (Thursday's, on a Saturday), because TWS serves no `LAST` and no quotes over the weekend.
+On a weekend, until TWS rolls its close, `CLOSE` can be an earlier session's settle than the last one. `LastOrClose` shows that settle for a symbol with no weekend trade, and `MarketPrice` shows it where TWS serves no quote; where TWS serves weekend quotes or trades, both follow them.
 
 Option greeks are exposed per computation source as `{Source}{Measure}` — Source is `Bid`, `Ask`, `Last`, or `Model`; Measure is `ImpliedVol`, `Delta`, `Gamma`, `Theta`, `Vega`, `OptPrice`, `PvDividend`, or `UndPrice` — e.g. `ModelDelta`, `BidImpliedVol`. See [Specifying options](#specifying-options) for worked examples; the full greek and generic-tick lists are in [reference.md §2](reference.md#2-market-data-fields).
 
@@ -971,7 +967,7 @@ case-insensitively across the accounts you asked for.
 
 `SymbolsCsv` round-trips. Its entries are semicolon-delimited (not comma, despite the name), and
 each one is the same compact contract string described under
-[Method 3a: compact `/` notation](#method-3a-compact--notation) — so each entry can be referenced directly by a `position` or market-data formula. A plain US stock in USD comes back as the bare symbol.
+[Method 3a: compact `/` notation](#method-3a-compact--notation) — so each entry can be referenced directly by a `position` or market-data formula. A plain US stock in USD comes back as the bare symbol. A USD stock listed outside the US comes back as `SYM@SMART/VENUE/STK/USD`, and a holding TWS reports on `VALUE` as `SYM@VALUE/STK/USD`. Pass an entry to a formula as it is.
 
 `ConIdCsv` is the same portfolio keyed by ConID — useful for combo legs and for options, where a
 symbol alone is ambiguous. Positions that TWS reported without a ConID are covered by a single
@@ -1041,17 +1037,18 @@ Account values are read with the `account` argument, an account number, and a fi
 Field names are case-insensitive, and spaces and underscores are ignored, so `NetLiquidation`,
 `NETLIQUIDATION`, `Net Liquidation`, and `net_liquidation` all name the same field. (No other
 punctuation is ignored — `net-liquidation` is a different name, and a name TWS does not publish
-returns `#N/A` rather than a guess.) Common fields are listed in
-[reference.md §10](reference.md#10-account-value-keys), and the demo workbook enumerates the
-complete set published by TWS.
+returns `#N/A` until TWS has sent the account's values, then `Account key '…' was not reported by TWS`.)
+Common fields are listed in
+[reference.md §10](reference.md#10-account-value-keys), and the demo workbook includes a list of
+the account keys TWS delivers.
 
 Four values are computed by StreamXLS rather than passed through: `OpenPositionCount` (positions with
 a non-zero size or market value), and `DailyPNL`, `RealizedPNL`, and `UnrealizedPNL`, which come from the P&L feed. Those
 three P&L names also work per position — see [Position topics](#position-topics). (`RealizedPNL` and
 `UnrealizedPNL` still honor the per-currency setting below: with it off they fail loud with
 `#LEDGER-DISABLED` like the other dual-class keys.) For some account types TWS never serves the
-account-level P&L feed — Financial Advisor accounts holding only cash are one observed case — so those
-three cells stay `#N/A` for such an account; the per-position P&L fields still work. When TWS reports all three of an account's P&L figures as exactly 0 right after StreamXLS asks for them, `DailyPNL`, `UnrealizedPNL` and `RealizedPNL` show `#N/A` for a few seconds, then 0: TWS can send zeros before the real figures, and StreamXLS waits to see whether figures follow. With **Preserve values on disconnect** on, the value from before the disconnect — or, for a workbook opened before the connection was up, the one it was saved with — stays on screen for those seconds instead. (`OpenPositionCount` can also show the duplicate-position message described under [The positions list](#the-positions-list).)
+account-level P&L feed — an advisor's master account holding only cash is one observed case — so those
+three values stay `#N/A` for such an account; the per-position P&L fields still work. When TWS reports all three of an account's P&L figures as exactly 0 right after StreamXLS asks for them, `DailyPNL`, `UnrealizedPNL` and `RealizedPNL` show `#N/A` for a few seconds, then 0: TWS can send zeros before the real figures, and StreamXLS waits to see whether figures follow. With **Preserve values on disconnect** on, the value from before the disconnect — or, for a workbook opened before the connection was up, the one it was saved with — stays on screen for those seconds instead. (`OpenPositionCount` can also show the duplicate-position message described under [The positions list](#the-positions-list).)
 
 ### Available accounts
 
@@ -1221,7 +1218,7 @@ connection argument, each of which must be written as its own argument: see
 | `sym` | `symbol` | Symbol (e.g., AAPL) |
 | `side` | `action` | `BUY` or `SELL` |
 | `shares` | `quantity`, `size`, `qty` | Integer quantity |
-| `type` |  | Uppercased before it reaches TWS, with internal whitespace collapsed, so a doubled space between STP and LMT (a concatenation artifact) is read and sent as `STP LMT` rather than slipping past the rules below. StreamXLS enforces the type-dependent rules for `LMT`, `STP`, `STP LMT`, `TRAIL`, and `TRAIL LIMIT`, and accepts `MKT` as-is. This is not an engine whitelist — any other IBKR order type is passed through for TWS to accept or reject. |
+| `type` |  | Uppercased before it reaches TWS, with internal whitespace collapsed, so a doubled space between STP and LMT (a concatenation artifact) is read and sent as `STP LMT` rather than slipping past the rules below. StreamXLS enforces the type-dependent rules for `LMT`, `STP`, `STP LMT`, `TRAIL`, and `TRAIL LIMIT`, and accepts `MKT` as-is. A common alternate spelling, such as `LIMIT` or `STOP LIMIT`, is read as the type it names. This is not an engine whitelist — any other IBKR order type is passed through for TWS to accept or reject. |
 
 Order type-dependent requirements (each enforced with a loud error):
 
@@ -1433,12 +1430,10 @@ a cell that piggybacked the sole connection can no longer say which TWS it means
 answering and tells you, in the cell:
 
 ```
-RTD error: #AMBIGUOUS-CONNECTION — this status cell names no connection. It bound to
-127.0.0.1:7497 while that was the only connection; StreamXLS now has 2. Add a connection
-argument (e.g. paper, gw, host=, port=, clientid=) to name the TWS you mean.
+RTD error: #AMBIGUOUS-CONNECTION — this status formula names no connection. It bound to 127.0.0.1:7497 while that was the only one; StreamXLS now has 2. Add a connection argument (e.g. paper, gw, host=, port=, clientid=).
 ```
 
-It names the connection by `host:port` only. The client ID is deliberately left out: an automatically
+It names the connection by `host:port` only, and not at all when the host name is long. The client ID is deliberately left out: an automatically
 assigned one can rotate while a cell is subscribed, so naming it in a sentence about the past could
 name an ID the cell never bound to. Host and port cannot change under a subscribed cell.
 
@@ -1489,7 +1484,7 @@ or empty because it has not arrived yet — and each subsystem reports its own r
 The orders/positions asymmetry is deliberate: TWS *pushes* positions, so the position stamp advances only
 when TWS delivers a position row — the full listing StreamXLS requests at each connect (and when you add a
 position formula), and each change to a holding — and stands still on a quiet book, while orders are
-*polled* on StreamXLS's own clock, at least every 15 seconds by
+*polled* on StreamXLS's own clock, at least every 15s by
 default (the **Order refresh** setting, while TWS is answering), so a per-poll stamp would tick forever and no alarm could be built
 on it. See [Data-state and freshness topics](quickstart.md#data-state-and-freshness-topics)
 in the quick start for the full rationale.
@@ -1528,8 +1523,7 @@ These are addressed by bare name, with no `status` argument:
 =RTD("Tws.Rtd",, "TWSAPI_STATE")
 ```
 
-The one-field-per-cell rule applies here too: a metadata field answers for the whole add-in, so any
-other argument fails the cell loud (a trailing connection reference or blank cell is still fine).
+The one-field-per-cell rule applies here too: a metadata field answers for StreamXLS as a whole, so any other argument fails loud. (A trailing connection reference or blank cell is still allowed, but has no effect.)
 
 `LICENSE_DAYS_REMAINING` is blank unless a trial is running. If a trial *is* running but StreamXLS
 could not read its end date — usually a firewall or VPN blocking the licensing server — that cell
@@ -1593,7 +1587,7 @@ Updates are offered, never forced. A licensed copy may keep running an old build
 - **"No update available" and "nobody has checked" are different answers, and StreamXLS gives you
   different values for them.** `UPDATE_AVAILABLE` and `UPDATE_CRITICAL` return `0` only when a check
   actually completed and found nothing newer. Until then — a fresh install before its first check,
-  a computer where the scheduled task could not be registered, a machine that cannot reach the
+  a computer where the scheduled task could not be registered, a computer that cannot reach the
   update server — both return `#N/A`, and `UPDATE_MESSAGE` explains why and names the remedy that fits
   your computer: the Control Panel's **Check for updates** button where an automatic check is
   registered, and the download page where none is. A check older than two weeks is treated the same way: rather
@@ -1663,7 +1657,7 @@ To disable these reminders, open the StreamXLS Control Panel and clear **Remind 
 ### "Accept the StreamXLS license agreement…" — a Windows account that has not accepted yet
 
 Every Windows user account accepts the license agreement once. If StreamXLS was installed for all
-users — on a shared machine, or on a pre-built cloud image — the person who installed it accepted for
+users — on a shared computer, or on a pre-built cloud image — the person who installed it accepted for
 themselves only, so your account has not accepted yet. Your data formulas show:
 
 - `Accept the StreamXLS license agreement in the StreamXLS Control Panel (Start menu → StreamXLS)`
@@ -1781,8 +1775,7 @@ this list.
   real-time contract's current `HIGH`, `LOW` and last trade again, and often its `VOLUME`, just before it reports the
   connection restored; on a 1102 StreamXLS keeps those values and shows them once the connection is
   back (the next bullet covers `LAST`). For some contracts TWS does not resend every field after
-  the outage — a line's `BID` and `ASK` can stay out while its trades resume, and a currency pair's
-  `VOLUME` is not resent — so the formula can return `#N/A` until TWS next sends it, which may not
+  the outage — a line's `BID` and `ASK` can stay out while its trades resume — so the formula can return `#N/A` until TWS next sends it, which may not
   happen that session, rather than clearing when the rest of the sheet resumes. To refill such a
   formula, press `Ctrl+Alt+F` in TWS (Simulate Market Data Disconnect: TWS reconnects to its data
   farms and resends the quotes within seconds; a `VOLUME` may still wait for the next trade), or
@@ -1866,8 +1859,9 @@ inactive rows go `#N/A` alongside the working ones and update from reconnect tru
 
 Staged-order formulas (from `StageOrder`/`SendOrder`) behave the same way but **always fail loud
 regardless of the setting**: on a disconnect, any formula still showing a non-terminal status —
-`Sending`, `Staged`, `PreSubmitted`, `Submitted`, `Inactive`, and the rest — flips to `#N/A`, while
-`Filled` and `Cancelled` are preserved. This matters because IBKR could fill or cancel a transmitted
+`Staged`, `PreSubmitted`, `Submitted`, `Inactive`, and the rest — returns `#N/A`, while
+`Filled` and `Cancelled` are preserved, except that a `Sending` order still waiting for TWS to accept the
+connection stays `Sending` for up to 30s, until the send resolves. This matters because IBKR could fill or cancel a transmitted
 order during an uplink loss — the formula must not keep showing `Submitted` as if nothing changed. A
 `Staged` formula going `#N/A` says nothing about the order itself: the order is still in TWS, and
 only StreamXLS's view of it has gone dark.
@@ -2038,7 +2032,7 @@ Every cell `#N/A`, including `=RTD("Tws.Rtd",, "status", "IsConnected")` — Exc
 StreamXLS engine at all. Status topics answer from the engine itself and never need TWS, so if that cell is
 `#N/A` too, the problem is the load, not the connection. Confirm StreamXLS is installed for the same
 Windows user that is running Excel, that you are on desktop Excel for Windows (Excel for the web and
-Excel for Mac have no RTD capability), and restart Excel — a newly installed or updated StreamXLS is
+Excel for Mac cannot load StreamXLS), and restart Excel — a newly installed or updated StreamXLS is
 picked up only by a fresh Excel process.
 
 `IsConnected` returns `0` and stays there — StreamXLS is loaded and the TWS side is the problem. In
@@ -2047,7 +2041,7 @@ TWS, enable **File → Global Configuration → API → Settings → "Enable Act
 that the socket port in TWS matches the port your formulas use — the default is `7496`. See
 [Connection parameters](#connection-parameters).
 
-The StreamXLS Control Panel shows license state, connection state, and the log location. File
+The StreamXLS Control Panel shows license state and, under **Settings**, the log file. File
 logging is off by default — turn it on there before reproducing the problem; the log then records
 the reason for any withheld or errored topic.
 
@@ -2055,7 +2049,7 @@ the reason for any withheld or errored topic.
 
 ### Cells show "StreamXLS could not find the TWS API"
 
-StreamXLS does not ship the TWS API — it binds to the copy installed on your machine — and it cannot
+StreamXLS does not ship the TWS API — it binds to the copy installed on your computer — and it cannot
 find one. Both families withhold until it does: data cells show `#N/A`, and status cells carry that
 message, so the sheet says why rather than leaving you to guess.
 
@@ -2094,7 +2088,7 @@ Solutions:
 1. Verify symbol spelling
 2. Check expiration date format (YYYYMMDD for options, YYYYMM for futures)
 3. Ensure strike price is exact (check for mini options)
-4. Use ConID for precision
+4. Use ConID for precision. See [Method 4: ConID](#method-4-conid-most-precise).
 
 ### Quotes are missing while orders and positions work
 
@@ -2124,7 +2118,7 @@ under the default error display, or a bare `#N/A` if you have set error display 
 [Error display: MESSAGE vs. NA](#error-display-message-vs-na)).
 
 Cause: IBKR licenses market data per user and streams it to one session at a time. Another session
-signed in to the same IBKR user is holding the line — TWS or IB Gateway on a second machine, IBKR
+signed in to the same IBKR user is holding the line — TWS or IB Gateway on a second computer, IBKR
 Mobile, or Client Portal. A paper-trading session holds no market-data subscriptions of its own; it
 borrows the live user's, and only while the live user is not using them, so a paper session is the one
 that goes quiet when a live session appears anywhere. Switching to delayed data did not help in our
@@ -2261,17 +2255,19 @@ market-data tick types a given contract actually returns.
 Cases where StreamXLS does not behave as the rest of this manual describes, and what to do about each:
 
 - A value from the moment of a disconnect can stay on screen. If StreamXLS is still handling a message from TWS more than two seconds after the connection drops — which can happen while Excel is busy, for example opening a large workbook, or while the computer is heavily loaded — a formula can return that message's value as if current instead of `#N/A` until that value next updates, even after the connection has come back: a position's size, average cost or unrealized P&L, an order's status, fill figures, or commission, an open-order list (`OpenListCsv`), or, rarely, a market-data value; a positions-list formula can return an empty list. Separately, if you delete a position's P&L formula in the same instant as a disconnect, the open-position count can show a wrong number instead of `#N/A` until it next updates. **What to do:** if Excel was busy or the computer slow when the connection dropped, check a figure against TWS before you act on it, until it has updated since the connection came back.
-- A P&L formula added right after removing the last one can return an old figure. If you remove the last formula that uses a position's P&L figure, or a total across positions, and add one again moments later, the new formula can return the figure from before the removal until TWS sends a new one, and if TWS never answers the new request, until the next reconnect. For an account's P&L, the same can happen only if you add the formula back within a fraction of a second of removing it. **What to do:** if a re-added P&L formula has not changed for a while, re-enter it.
+- An account's P&L formula added right after removing the last one can return an old figure. If you remove the last formula that uses an account's P&L figure and add one again within a fraction of a second, the new formula can return the figure from before the removal until TWS sends a new one. **What to do:** if a re-added P&L formula has not changed for a while, re-enter it.
 - An account whose three P&L figures are all exactly 0 — typically an account with no positions and no trades today — shows `#N/A` for a few seconds each time StreamXLS asks TWS for its P&L. `DailyPNL`, `UnrealizedPNL` and `RealizedPNL` return `#N/A` for those seconds when the formula is entered, at a connect and at a reconnect (a formula already showing a figure, including one kept by **Preserve values on disconnect**, keeps it for those seconds instead), and so does a formula built on them, such as a `SUM` across accounts; see [Account topics](#account-topics). **What to do:** give such a total a few seconds after a connect before you treat its `#N/A` as a fault.
 - Positions do not fill on an advisor or introducing-broker master login with more than 50 sub-accounts. IBKR does not offer the positions request StreamXLS uses on such a login, so StreamXLS does not send it: position, positions-list and `OpenPositionCount` formulas stay `#N/A`, and `PositionDataState` shows `Idle`. Other formulas are unaffected. **What to do:** contact <support@streamxls.com> and request support for more than 50 sub-accounts.
 - A position total across accounts adds figures without converting currencies. In a position formula with a blank, `*`, `All` or a comma list of accounts, `MarketValue`, `DailyPNL`, `UnrealizedPNL` and `RealizedPNL` are added as TWS reports each holding's figure, with no conversion between currencies, and `AverageCost` is blended by size the same way; sizes are unaffected. **What to do:** on a login whose holdings settle in more than one currency, total one account at a time.
 - `HIGH` or `LOW` can miss a new high or low set during a brief break in TWS's connection to IBKR. When TWS reports the connection restored with its data maintained (error 1102) without first reporting it lost (error 1100), StreamXLS asks TWS for every market-data value again and keeps showing `HIGH` and `LOW` meanwhile; if TWS's answer leaves one of them out, that formula keeps returning the value from before the break until the next new session high or low. A break TWS reports as lost (error 1100) and then restored (1102) is a different case: the cells clear at the loss and refill from what TWS resends; see [What happens on reconnect](#what-happens-on-reconnect). **What to do:** when TWS's own window reports its connection to IBKR restored, check `HIGH` and `LOW` against TWS before you act on them.
 - A `StageOrder` formula can miss TWS's reason for a cancel or rejection while another session's order has the same order ID. While the other session's order stays listed, StreamXLS keeps every error TWS reports on that ID except the duplicate-order-ID error (103) out of the formula, so the formula can show `Cancelled`, or `Inactive` for a rejection, without the reason. **What to do:** read the reason in TWS's own order window.
-- TWS API client ID collisions can silently break P&L data streams on an existing connection. If any API client attempts a second connection to TWS with a client ID already in use, TWS refuses it with error 326, and the refused connection's `IsConnected` returns 0; when it is StreamXLS, its `ConnectionError` names the client ID in use. But the existing connection's account and position P&L fields (`DailyPNL`, `RealizedPNL`, `UnrealizedPNL`, and a position's `MarketValue`) can stop updating and keep returning their last value. In this condition the existing connection's `IsConnected` stays 1, its `ConnectionError` stays empty and, as other data arrives, its `LastUpdateUtc` keeps advancing. **What to do:** first stop the second connection from asking for that client ID: clear the **TWS client ID** setting and any `clientid=` you do not need (see [Client ID](#client-id)), or give each Excel instance its own `clientid=` in its formulas and every other API client its own ID, and spell the TWS host the same way in every formula (`localhost`, `::1` and `127.0.0.1` count as one spelling, as do other ways of writing those two addresses (such as `127.1`)). Then close every Excel instance that used that client ID, and only then start them again; restarting just one can move the problem to another. Avoid this problem by using automatic client IDs (the default for StreamXLS), or by ensuring that all API clients use unique client IDs.
-- After a lost connection comes back, `CLOSE` can show the earlier session's close. TWS moves `CLOSE` to the new session some time after the market closes (for U.S. stocks, at about 8:05 PM ET). When the connection to TWS returns after that and TWS does not send `CLOSE` again, `CLOSE`, `LASTORCLOSE` and `MARKETPRICE` keep showing the earlier close until TWS sends a new value. **What to do:** after an outage that lasts past that time, restart Excel before relying on those values.
+- With a regional format that uses a comma for decimals (e.g., German), a formula that builds an argument from a cell reference, such as `"limit="&C1` with 1.5 in C1, passes the number to StreamXLS with the comma and returns an error that quotes it: `RTD error: StageOrder Limit must be a decimal number > 0 (got '1,5').` A `strike=` built from a cell reference returns a similar error in an order or a market-data formula. **What to do:** change the comma to a point with `SUBSTITUTE`: `"limit="&SUBSTITUTE(C1;",";".")`, or `"limit="&SUBSTITUTE(C1,",",".")` where your Excel separates arguments with commas.
+- TWS API client ID collisions can silently break P&L data streams on an existing connection. If any API client attempts a second connection to TWS with a client ID already in use, TWS refuses it with error 326, and the refused connection's `IsConnected` returns 0; when it is StreamXLS, its `ConnectionError` names the client ID in use. But the existing connection's account and position P&L fields (`DailyPNL`, `RealizedPNL`, `UnrealizedPNL`, and a position's `MarketValue`) can stop updating and keep returning their last value. In this condition the existing connection's `IsConnected` stays 1, its `ConnectionError` stays empty and, as other data arrives, its `LastUpdateUtc` keeps advancing. **What to do:** first stop the second connection from asking for that client ID: clear the **TWS client ID** setting and any `clientid=` you do not need (see [Client ID](#client-id)), or give each Excel instance its own `clientid=` in its formulas and every other API client its own ID, and spell the TWS host the same way in every formula (`localhost`, `::1` and `127.0.0.1` count as one spelling, as do other ways of writing those two addresses (such as `127.1`)). Then close every Excel instance that used that client ID, and only then start them again; restarting just one can move the problem to another. Avoid this problem by using automatic client IDs (the default for StreamXLS), or by ensuring that all API clients use unique client IDs. (IBKR fixed this in TWS 10.53.)
+- After a lost connection comes back, `CLOSE` can show the earlier session's close. TWS moves `CLOSE` to the new session some time after the market closes (for U.S. stocks, at about 8:05 PM ET on a weeknight; a Friday's close moves on Sunday evening, and a holiday can delay it). When the connection to TWS returns after that and TWS does not send `CLOSE` again, `CLOSE`, `LASTORCLOSE` and `MARKETPRICE` keep showing the earlier close until TWS sends a new value. **What to do:** after an outage that lasts past that time, restart Excel before relying on those values.
 - With real-time data subscriptions and **Market data** set to **Delayed**, a symbol in one of TWS's own windows (e.g., a watchlist or Portfolio row) can get no values from TWS: its market-data formulas return `#N/A` while others update. **What to do:**
   1. Set **Market data** to **Live (real-time)** and restart Excel.  Note: A symbol you have no subscription for can then show an error instead of delayed values, so if you rely on delayed values, keep the default and use the alternate fix:
   2. Alternate: in regular trading hours, wait: such a symbol can fill on its own within minutes. Or press `Ctrl+Alt+F` in TWS (Simulate Market Data Disconnect): prices fill within seconds, but `HIGH`, `LOW`, and `CLOSE` can then stay `#N/A` for some of those symbols.
+- A stock's `HIGH`, `LOW`, `CLOSE`, and `OPEN` can stay `#N/A` while its prices update. TWS sometimes sends a stock's bid, ask, and trades but never those four values on that request, and StreamXLS shows `#N/A` for them until it requests the stock again. It has been seen mostly with **Market data** set to **Delayed**, for symbols the account receives in real time. **What to do:** check those values in TWS's own window; restarting Excel makes a new request, which may fill them.
 - After StreamXLS connects to TWS, every market-data formula for one contract can show `RTD error: Error processing request.-'ReqMktData(1)' : cause - Duplicate ticker id` (or `#N/A` with **Error display** set to `NA`) and keep showing it while the rest of the sheet updates. It happens rarely, to a contract whose formula is entered or first calculated at the moment the connection to TWS completes. **What to do:** restart Excel.  Alternative: delete every formula for that contract, in every open workbook, and enter them again (deleting only some of them does not clear it).
 
 ---
@@ -2360,7 +2356,7 @@ authoritative ranges.
 
 ### The TWS API location
 
-StreamXLS does not ship the TWS API — it binds to the copy already installed on your machine, and
+StreamXLS does not ship the TWS API — it binds to the copy already installed on your computer, and
 normally finds it on its own. Set **TWS API location** (`STREAMXLS_TWSAPI_PATH`) only when your API
 lives somewhere the auto-detect misses: point it at either the API folder or its `CSharpAPI.dll`.
 The resolver reads the environment variable first and the config file second, so a value set in the
@@ -2393,9 +2389,9 @@ Excel's own heartbeat, on a cadence Excel chooses.
 ### IBKR documentation
 
 - RTD Server Overview: [IBKR Campus - RTD](https://www.interactivebrokers.com/campus/trading-lessons/using-realtimedata-rtd-server-for-excel/)
-- TWS API Reference: [TWS API Documentation](https://interactivebrokers.github.io/tws-api/)
-- Contract Specification: [TWS API - Contracts](https://interactivebrokers.github.io/tws-api/contracts.html)
-- Market Data Types: [TWS API - Market Data Types](https://interactivebrokers.github.io/tws-api/market_data_type.html)
+- TWS API Reference: [TWS API Documentation](https://www.interactivebrokers.com/docs/tws-api/doc/introduction)
+- Contract Specification: [TWS API - Contracts](https://www.interactivebrokers.com/docs/tws-api/doc/contracts/object)
+- Market Data Types: [TWS API - Market Data Types](https://www.interactivebrokers.com/docs/tws-api/doc/md/delayed-data#market-data-types)
 
 ### Related documentation
 
@@ -2407,7 +2403,7 @@ Excel's own heartbeat, on a cadence Excel chooses.
 ### Demo workbook
 
 The demo workbook `StreamXLS.xlsm` illustrates the features described here in one place — a worked
-`StageOrder` ticket, live quote and position blocks, and a sheet enumerating the full account key set
+`StageOrder` ticket, live quote and position blocks, and a sheet listing account keys
 TWS delivers. The recommended copy is the one the installer places: **StreamXLS Control Panel → Open the demo
 workbook**. It sits locally, so it carries no Mark-of-the-Web; a copy downloaded from the web is
 blocked until you right-click the file → **Properties → Unblock**. Its macros are digitally signed by
@@ -2418,7 +2414,7 @@ the prompt for good. A copy also ships in this repository: [StreamXLS.xlsm](../e
 
 Every timestamp on its sheets shows UTC, the value StreamXLS returns — `LastUpdateUtc`, `ServerHeartbeatUtc`, an order's `FirstSeenUtc` and `LastUpdateUtc`; the workbook does no time-zone conversion. To see local time, add your offset from UTC in a cell of your own, as hours divided by 24: `=A1 + {offset}/24`, with the timestamp in `A1` — `=A1 - 4/24` for New York in summer, `=A1 - 5/24` in winter. A fixed offset stays right only until your clocks next change.
 
-Its account, position and quote grids wrap their formulas in `IFERROR(…, "")`, so wherever StreamXLS returns `#N/A` — during a TWS outage with **Preserve values on disconnect** off, for example — those cells show blank instead, and they fill again on their own when the connection returns. A failure reason (`RTD error: …`) is text, not an error value, so it still shows through. To tell an outage from an empty value, check `IsConnected` on the Status sheet, or add a `ConnectionError` formula, which returns the reason.
+Its account, position and quote grids wrap their formulas in `IFERROR(…, "")`, so wherever StreamXLS returns `#N/A` — during a TWS outage with **Preserve values on disconnect** off, for example — those cells show blank instead, and they fill again on their own when the connection returns. A failure reason (`RTD error: …`) is text, not an error value, so it still shows through. To tell an outage from an empty value, check `IsConnected` and `ConnectionError` on the Status sheet; the second returns the reason.
 
 ---
 
@@ -2529,4 +2525,4 @@ forms read the same local record, with no network call, and return the same valu
 
 ---
 
-*StreamXLS is not affiliated with, endorsed by, or sponsored by Interactive Brokers or Microsoft. It does not redistribute the TWS API — it binds to the copy already installed on your machine.*
+*StreamXLS is not affiliated with, endorsed by, or sponsored by Interactive Brokers or Microsoft. It does not redistribute the TWS API — it binds to the copy already installed on your computer.*

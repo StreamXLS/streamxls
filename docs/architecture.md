@@ -34,7 +34,7 @@ Each `EXCEL.EXE` process that loads StreamXLS gets its own instance of the COM s
 
 Within one instance, a connection is identified by the triple `host:port:clientId`, and every distinct triple that appears in that process's topic strings gets its own TWS API socket. The endpoint is chosen per formula (ref. [connection parameters](manual.md#connection-parameters)), so a single workbook can receive data from simultaneously from more than one TWS or IB Gateway session.
 
-Three Excel processes against two TWS sessions on one machine — the general case, with process #3 reading from both:
+Three Excel processes against two TWS sessions on one computer — the general case, with process #3 reading from both:
 
 ```mermaid
 flowchart TB
@@ -82,7 +82,7 @@ This is what lets a workbook with hundreds of `=RTD()` formulas run on a single 
 
 Microsoft Excel gives its UI thread priority over RTD updates. IBKR's own Excel RTD documentation describes this clearly:
 
-> [B]y design, Microsoft Excel gives precedence to the UI. Updates are ignored when a modal dialog is displayed, a cell is being edited, or Excel is busy. ([IBKR Campus, Excel RTD page](https://www.interactivebrokers.com/campus/ibkr-api-page/excel-rtd/))
+> [B]y design, Microsoft Excel gives precedence to the user interface over the data connection to other applications. For that reason, Excel only receives updates when it is in a 'ready' state, and may ignore data sent for instance when a modal dialogue box is displayed to the user, a cell is being edited, or Excel is busy doing other things. ([IBKR, Intro to Excel RTD](https://www.interactivebrokers.com/docs/excel/rtd/introduction))
 
 A naive RTD implementation drops the data delivered during those periods. StreamXLS maintains its internal cache independently of Excel's polling, so a modal dialog open over a streaming chain does not cause data loss — when Excel returns to a ready state, it reads the latest cached value rather than a stale or null one. The [demo video](https://vimeo.com/1191256765) shows this behavior explicitly (a modal Format Cells dialog opened over a streaming options chain).
 

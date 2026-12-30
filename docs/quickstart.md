@@ -10,7 +10,7 @@ One function covers every data family — `=RTD("Tws.Rtd",, …)` is the only fu
 
 *Fail Loud* — when a value is no longer trustworthy, the cell shows `#N/A` rather than a stale number, with the exceptions listed under [Known issues](manual.md#known-issues). Stale data is worse than no data.
 
-Windows desktop Excel only — StreamXLS is a .NET/COM RTD server and Excel is its front end. It does not ship the TWS API; it binds to the copy already installed on your machine.
+Windows desktop Excel only — StreamXLS is a .NET/COM RTD server and Excel is its front end. It does not ship the TWS API; it binds to the copy already installed on your computer.
 
 ## Before you start
 
@@ -61,7 +61,7 @@ You can trade some of it away deliberately — turn on **StreamXLS Control Panel
 - Leave the second argument empty. Excel reserves it as the *Server* argument for its own use — StreamXLS never sees it. ([Why](manual.md#the-server-argument-second-parameter).)
 - Everything after that are "topics" — a topic family argument (`status`, `account`, `order`, `orders`, `position`, `positions`, `StageOrder`) followed by that family's arguments. Market data takes no family argument: you name the contract directly.
 - Topics and field names are case-*in*sensitive — `"status", "IsConnected"` and `"STATUS", "isconnected"` return the same value.
-- One field per cell for `status` and the bare-name metadata fields (`VERSION`, `LICENSE_STATE`, …): these answer for the whole connection or add-in, so beyond a connection reference a formula that names one takes no other argument — extras fail the cell loud.
+- One field per cell for `status` and the bare-name metadata fields (`VERSION`, `LICENSE_STATE`, …): these answer for a whole connection or for StreamXLS as a whole, so beyond a connection reference a formula that names one accepts no other argument.
 
 ### Connection specifications
 
@@ -74,7 +74,7 @@ You can trade some of it away deliberately — turn on **StreamXLS Control Panel
 =RTD("Tws.Rtd",, "position", $A$3, "conid="&$A6, "Position", $A$2)   ' position ($A$3 is the optional account filter)
 ```
 
-**Why at the end:** `account`, `position` and `positions` read the *first* argument after the topic as the account, and a connection reference ahead of it goes wrong either way — a blank one is taken as the account (on `account`, the consolidated total), pushing your real account into the next slot; a named one (`paper`, `gw`, `host=…`) is recognized as a connection but does not fill the account slot, so on `position` the contract slides into it and the field into the contract slot. The first case shows an error; the second can parse clean and leave the formula on `#N/A` for a position you never asked for. (`orders` is immune — it strips connection references before reading the account filter — but keeping the reference last means one rule covers every family. [Details](manual.md#connection-parameters).)
+**Why at the end:** `account`, `position` and `positions` read the *first* argument after the topic as the account, so a blank connection cell ahead of it is taken as the account (on `account`, the consolidated total), pushing your real account into the next slot, and the formula shows an error. (`orders` is immune — it strips connection references before reading the account filter — but keeping the reference last means one rule covers every family. [Details](manual.md#connection-parameters).)
 
 Formulas without one use the default connection, the Control Panel's **TWS host** and **TWS port** (`127.0.0.1:7496` unless you changed them) — with one exception. A `status` formula that names no connection piggybacks StreamXLS's sole connection when there is exactly one; with two or more, or with none created yet, it uses the default. The choice is made when the formula is first subscribed. A formula that took the default keeps it; a formula that piggybacked stops answering — `#AMBIGUOUS-CONNECTION` — if a second connection is ever created, rather than go on reporting one connection out of several without saying which. (Ref: [which connection a status cell reads](manual.md#which-connection-a-status-cell-reads).)
 
@@ -108,11 +108,11 @@ Some fields carry specific behavior worth knowing before you rely on them:
 | Type | ID | Behavior |
 |---|---|---|
 | REALTIME | 1 | Requires API subscription; without one, an error or (sometimes) delayed data |
-| FROZEN | 2 | Last known price when market closed |
+| FROZEN | 2 | Like REALTIME, plus frozen last-session values when the market is closed |
 | DELAYED | 3 | Auto-fallback: real-time if available, delayed (15-20min) otherwise |
 | DELAYED_FROZEN | 4 | Auto-fallback like DELAYED, plus frozen last-session values when the market is closed |
 
-**StreamXLS Control Panel → Settings → Market data** sets the type StreamXLS *requests*.  Out of the box it defaults to type 4. TWS then serves each contract at the best tier your market-data subscriptions allow and reports what it served per contract (accessible with the `MarketDataType`/`IsDelayed` fields above). Under the default (4), one contract can receive real-time data while another is given delayed data — *in the same session, on the same connection*. The tier is a per-symbol fact, so check `IsDelayed` next to each price rather than reading anything into the tier you requested. To ask for real-time data only, set **Market data** to `Live (real-time)` (type 1): a contract for which you lack real-time access then shows TWS's own explanation, e.g. `RTD error: Requested market data is not subscribed…`. TWS can still serve some such contracts delayed; the `IsDelayed` value for the request is definitive. (Set **Settings → Error display** to `NA` if you would rather those show `#N/A`.)
+**StreamXLS Control Panel → Settings → Market data** sets the type StreamXLS *requests*.  Out of the box it defaults to type 4. TWS then serves each contract at the best tier your market-data subscriptions allow and reports what it served per contract (accessible with the `MarketDataType`/`IsDelayed` fields above). Under the default (4), one contract can receive real-time data while another is given delayed data — *in the same session, on the same connection*. The tier is a per-symbol fact, so check `IsDelayed` next to each price rather than reading anything into the tier you requested. To ask for real-time data only, set **Market data** to `Live (real-time)` (type 1): a contract for which you lack real-time access then shows an error, e.g. `RTD error: Requested market data is not subscribed.` TWS can still serve some such contracts delayed; the `IsDelayed` value for the request is definitive. (Set **Settings → Error display** to `NA` if you would rather those show `#N/A`.)
 
 **Delayed prices look live in a plain cell.** A delayed quote is just a number — nothing in the cell marks it as 15-20 minutes old. Two ways to make the delay visible:
 
@@ -127,7 +127,7 @@ Formula: `=RTD("Tws.Rtd",, "account", "{AccountNumber}", "{field}"[, "{currency}
 
 **The account slot works like the position slots.** Name an account for that account's values, or leave it blank (`""`) or write `*`, or `All`, for the consolidated total of every account on your login, if TWS offers one (if not, the cell usually says so) — on an advisor (FA) login, the total TWS itself keeps for every account under the advisor; on a login with one account, that account. P&L (`DailyPNL`, `UnrealizedPNL`, `RealizedPNL`) and `OpenPositionCount` are per account: name an account for them. (`=RTD("Tws.Rtd",, "status", "AccountsCSV")` lists your account numbers.)
 
-A full list of account fields provided by the API is in the **Accounts** worksheet of the demo workbook, [StreamXLS.xlsm](../examples/StreamXLS.xlsm), which you can open from the StreamXLS Control Panel.
+The **Accounts** worksheet of the demo workbook, [StreamXLS.xlsm](../examples/StreamXLS.xlsm), lists account fields provided by the API; open it from the StreamXLS Control Panel.
 
 Examples (using `U1234567` as a placeholder for your account number):
 
@@ -371,7 +371,7 @@ The order and position subsystems each publish a state field and two timestamps,
 
 **The two update stamps are not symmetric, on purpose:**
 
-- `LastOrderUpdateUtc` is a **change** stamp. It advances whenever TWS reports order information that changes a value StreamXLS can put in a cell — a new order, a status or fill move, an order dropping out of the open-order snapshot, and any modification to an order field you can subscribe to (price, quantity, time in force, account, the order flags, and the rest). Read it as "order news arrived, re-read" rather than "this exact value differs": nothing you could see in a cell is missed, and the stamp does occasionally move for news that ends up displaying the same way. StreamXLS re-polls open orders every 15 seconds by default, and a poll that re-delivers the same orders unchanged leaves this value unchanged.
+- `LastOrderUpdateUtc` is a **change** stamp. It advances whenever TWS reports order information that changes a value StreamXLS can put in a cell — a new order, a status or fill move, an order dropping out of the open-order snapshot, and any modification to an order field you can subscribe to (price, quantity, time in force, account, the order flags, and the rest). Read it as "order news arrived, re-read" rather than "this exact value differs": nothing you could see in a cell is missed, and the stamp does occasionally move for news that ends up displaying the same way. StreamXLS re-polls open orders at least every 15s by default, and a poll that re-delivers the same orders unchanged leaves this value unchanged.
 - `LastPositionUpdateUtc` is a **freshness** stamp. It advances on every position callback StreamXLS accepts, whether the numbers moved or not. TWS pushes positions rather than answering a poll: a position row arrives in the full listing StreamXLS requests at each connect (and when you add a position formula) and on each change to a holding, so on a quiet book this stamp stands still.
 
 Because `LastOrderUpdateUtc` is change-gated, it cannot tell a quiet market from a stopped feed — both look like a value that is not moving. `LastOrderPollUtc` answers that question instead: it advances on every completed open-orders round trip, so while the order feed is healthy it keeps moving on the poll interval, and it freezes if TWS stops answering. A staleness alarm on the *feed* belongs on `LastOrderPollUtc`; an alarm on your *orders* belongs on `LastOrderUpdateUtc`.
@@ -526,4 +526,4 @@ The setting limits how often Excel pulls; it does not force a pull. Whatever the
 
 ---
 
-*StreamXLS is not affiliated with, endorsed by, or sponsored by Interactive Brokers or Microsoft. It does not redistribute the TWS API — it binds to the copy already installed on your machine.*
+*StreamXLS is not affiliated with, endorsed by, or sponsored by Interactive Brokers or Microsoft. It does not redistribute the TWS API — it binds to the copy already installed on your computer.*

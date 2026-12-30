@@ -27,7 +27,7 @@ The authoritative, step-by-step install and first-run guide — with SmartScreen
 
 By default StreamXLS installs for the user who launches the installer.  This requires no admin rights, puts the software in `%LOCALAPPDATA%\StreamXLS`, and registers the COM server under `HKCU\Software\Classes`.
 
-**On a Windows machine you use through the built-in `Administrator` account: choose "Install for all users."**  This puts it in `Program Files` and registers it under `HKLM\Software\Classes`. Windows does not let a program running with full administrator rights use an installation registered to one user, and on that account *every* program runs that way — including Excel — so a single-user install simply fails to load StreamXLS. Installing from a **named administrator account** you created yourself also works. This is the single most common cause of a completely dead sheet on a trading VPS; see [Every StreamXLS cell shows `#N/A`](FAQ.md#every-streamxls-cell-shows-na--on-a-vps-or-when-excel-runs-as-administrator) for the full explanation. The same applies on any machine if you launch Excel with "Run as administrator" — start it normally, or install for all users.
+**On a Windows computer you use through the built-in `Administrator` account: choose "Install for all users."**  This puts it in `Program Files` and registers it under `HKLM\Software\Classes`. Windows does not let a program running with full administrator rights use an installation registered to one user, and on that account *every* program runs that way — including Excel — so a single-user install simply fails to load StreamXLS. Installing from a **named administrator account** you created yourself also works. This is the single most common cause of a completely dead sheet on a trading VPS; see [Every StreamXLS cell shows `#N/A`](FAQ.md#every-streamxls-cell-shows-na--on-a-vps-or-when-excel-runs-as-administrator) for the full explanation. The same applies on any computer if you launch Excel with "Run as administrator" — start it normally, or install for all users.
 
 ## Pre-installing StreamXLS in a Windows image
 
@@ -41,7 +41,7 @@ StreamXLS-Setup-<version>.exe /ALLUSERS /VERYSILENT /NORESTART
 
 and nothing else — do not start Excel, do not open the Control Panel, and do not accept the license agreement on the template.
 
-Each person who later signs in to a machine built from the image accepts the license agreement themselves, the first time they open the StreamXLS Control Panel (**Start menu → StreamXLS**). Until they do, StreamXLS formulas show a license message instead of data —
+Each person who later signs in to a computer built from the image accepts the license agreement themselves, the first time they open the StreamXLS Control Panel (**Start menu → StreamXLS**). Until they do, StreamXLS formulas show a license message instead of data —
 `Accept the StreamXLS license agreement in the StreamXLS Control Panel (Start menu → StreamXLS)`
 — and `=RTD("Tws.Rtd",, "LICENSE_STATE")` returns `AssentRequired`.
 
